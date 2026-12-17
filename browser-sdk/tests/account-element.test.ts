@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'bun:test';
 import '../src/account-element';
+import { formatLinkedAt } from '../src/account-element';
 import { parseProvidersFilter } from '../src/provider-shared';
 
 /**
@@ -190,7 +191,7 @@ describe('aardwin-account — rendering (identities + bind buttons)', () => {
   it('renders identity rows with label/nickname/linkedAt + unbind button', async () => {
     standardFetch({
       identities: [
-        { provider: 'github', identityId: 'id1', nickname: 'octocat', linkedAt: '2026-07-30' },
+        { provider: 'github', identityId: 'id1', nickname: 'octocat', linkedAt: '2026-11-02T02:16:06.309Z' },
       ],
       email: 'user@example.com',
     });
@@ -208,7 +209,11 @@ describe('aardwin-account — rendering (identities + bind buttons)', () => {
     expect(row!.getAttribute('data-provider')).toBe('github');
     expect(row!.querySelector('.i-label')!.textContent).toBe('GitHub');
     expect(row!.querySelector('.i-nick')!.textContent).toBe('octocat');
-    expect(row!.querySelector('.i-date')!.textContent).toContain('2026-07-30');
+    // 本地化日期（locale 随机器）：保留年份信息，但不再透传原始 ISO 串。
+    const dateText = row!.querySelector('.i-date')!.textContent!;
+    expect(dateText).toContain('2026');
+    expect(dateText).not.toMatch(/T\d{2}:\d{2}:\d{2}/);
+    expect(dateText).not.toContain('.309Z');
     expect(row!.querySelector('button.unbind')!.textContent).toBe('Unbind');
     // 账号级 email 行渲染。
     expect(shadow(el).querySelector('.row .row-value')!.textContent).toBe('user@example.com');
@@ -753,5 +758,19 @@ describe('aardwin-account — 401 handling & seq race-guard', () => {
     // seq 守卫：render#1 的旧结果被丢弃，DOM 仍是 render#2 的 github，无 google。
     expect(shadow(el).querySelector('[data-provider="github"]')).toBeTruthy();
     expect(shadow(el).querySelector('[data-provider="google"]')).toBeNull();
+  });
+});
+
+describe('formatLinkedAt', () => {
+  it('完整 ISO 串 → 本地化「日期 + HH:mm」，不再含 T/Z/毫秒', () => {
+    const out = formatLinkedAt('2026-11-02T02:16:06.309Z');
+    expect(out).not.toMatch(/T\d{2}:\d{2}:\d{2}/);
+    expect(out).not.toContain('Z');
+    expect(out).toContain('2026');
+  });
+
+  it('非法值原样返回（identityRow 的 escapeHtml 兜底，不产生注入面）', () => {
+    expect(formatLinkedAt('"><b>')).toBe('"><b>');
+    expect(formatLinkedAt('not-a-date')).toBe('not-a-date');
   });
 });

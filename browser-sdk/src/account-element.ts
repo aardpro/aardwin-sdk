@@ -78,6 +78,26 @@ function isUnauthorized(e: unknown): boolean {
   return e instanceof AccountHttpError && e.status === 401;
 }
 
+/**
+ * linkedAt 本地化渲染：ISO 串 → 宿主浏览器 locale 的「日期 + HH:mm」
+ * （如 zh「2026/11/02 02:16」、en「11/02/2026, 02:16」），消灭 UI 上的原始
+ * ISO 串（"绑定于 2026-11-02T02:16:06.309Z"）。解析失败原样返回——
+ * 调用方 identityRow 仍会 escapeHtml，垃圾值不产生注入面。
+ */
+export function formatLinkedAt(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+
 // Shadow-DOM scoped 设计系统（与 <aardwin-auth> 同源 token —— 品牌化中性面）。
 // 设计 token 集中在 :host（宿主可覆盖 --aa-*）；语义反馈色取高对比 tint，
 // 保证 banner 文本在浅底上达 WCAG AA。组件渲染自带浅色表面，嵌入深色宿主底也可读。
@@ -378,7 +398,7 @@ export class AardwinAccountElement extends HTMLElement {
     const unbindAria = `${texts.unbindLabel}${sep}${label}`;
     // PII 白名单：provider / nickname / linkedAt（+ identityId 仅作 data 属性供解绑用，不展示）。
     const nick = i.nickname ? `<span class="i-nick">${escapeHtml(i.nickname)}</span>` : "";
-    const date = i.linkedAt ? `<span class="i-date">${escapeHtml(texts.linkedAtPrefix + i.linkedAt)}</span>` : "";
+    const date = i.linkedAt ? `<span class="i-date">${escapeHtml(texts.linkedAtPrefix + formatLinkedAt(i.linkedAt))}</span>` : "";
     return `<div class="identity" data-identity-id="${escapeAttr(i.identityId)}" data-provider="${escapeAttr(i.provider)}" style="--i:${index}"><span class="i-icon">${icon}</span><span class="i-main"><span class="i-label">${escapeHtml(label)}</span>${nick}${date}</span><button class="unbind" data-unbind="${escapeAttr(i.identityId)}" aria-label="${escapeAttr(unbindAria)}">${escapeHtml(texts.unbindLabel)}</button></div>`;
   }
 

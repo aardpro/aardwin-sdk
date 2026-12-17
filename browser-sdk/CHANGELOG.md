@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2 - 2026-12-17
+
+### Fixed
+- `<aardwin-account>` 已绑 identity 的 `linkedAt` 不再透传原始 ISO 串
+  （此前渲染 "Linked 2026-11-02T02:16:06.309Z" / "绑定于 …"）：新增
+  `formatLinkedAt`，按宿主浏览器 locale 格式化为「日期 + HH:mm」
+  （zh「2026/11/02 02:16」、en「11/02/2026, 02:16」）；解析失败原样返回，
+  `identityRow` 的 `escapeHtml` 兜底不变，无新增注入面。
+
 ## 0.5.1 - 2026-09-26
 
 ### Fixed
