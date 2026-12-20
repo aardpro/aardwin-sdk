@@ -6,9 +6,9 @@
 
 **中文** | [English](./README.md)
 
-微信、Google、Outlook、GitHub、Discord + 邮箱验证码，一套 OAuth 登录。任意框架放一个 `<aardwin-auth>` Web Component，服务端校验回调，所有 aardwin 用户即可登录你的应用 —— 一个账号，通用于每个接入它的产品。控制台：**https://aard.win**
+微信、Google、Outlook、GitHub、Discord + 邮箱验证码，一套 OAuth 登录。任意框架放一个 `<aardwin-auth>` Web Component，服务端校验回调，所有 aardwin 用户即可登录你的应用 —— 一个账号，通用于每个接入它的产品。控制台：**https://auth.aard.win**
 
-▶ [21 秒演示](https://aard.win/demo) —— 同一张登录卡片分别出现在 Next.js 应用和 Vue 应用里，然后走完 OAuth 回调往返。
+▶ [21 秒演示](https://auth.aard.win/demo) —— 同一张登录卡片分别出现在 Next.js 应用和 Vue 应用里，然后走完 OAuth 回调往返。
 
 **同一个组件，两个框架**
 
@@ -27,8 +27,8 @@
 
 最短路径 —— 完整指南见 [server-sdk/README.md](server-sdk/README.md)。
 
-1. 在 [aard.win 控制台](https://aard.win) 注册站点 → 拿到 `site-id` + `client-secret`。
-2. 前端：`npm i @aardwin/auth-browser`，在登录页放 `<aardwin-auth site-id="..."></aardwin-auth>` —— 用户选择登录方式后，aard.win 带着一次性 `code` 重定向回来。
+1. 在 [auth.aard.win 控制台](https://auth.aard.win) 注册站点 → 拿到 `site-id` + `client-secret`。
+2. 前端：`npm i @aardwin/auth-browser`，在登录页放 `<aardwin-auth site-id="..."></aardwin-auth>` —— 用户选择登录方式后，auth.aard.win 带着一次性 `code` 重定向回来。
 3. 回调路由：校验 `state`，再用 `@aardwin/auth-server` 的 `exchangeCode()` 换取用户身份 → 铸造你自己的会话。完整清单：[server-sdk/README.md](server-sdk/README.md)。
 
 ## 包
@@ -45,7 +45,7 @@
 
 ## 链接
 
-- 控制台与文档入口：[https://aard.win](https://aard.win)
+- 控制台与文档入口：[https://auth.aard.win](https://auth.aard.win)
 - 浏览器 SDK：[browser-sdk/README.md](./browser-sdk/README.md)
 - 完整集成指南：[server-sdk/README.md](./server-sdk/README.md)
 - 许可证：[MIT](./browser-sdk/LICENSE)

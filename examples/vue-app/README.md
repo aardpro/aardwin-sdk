@@ -1,18 +1,18 @@
 # aardwin + Vue 3 Example
 
-A reference authentication example using [aardwin](https://aard.win) with Vue 3 +
+A reference authentication example using [aardwin](https://auth.aard.win) with Vue 3 +
 Vite. It demonstrates the same end-to-end flow as the Next.js example but with a
 pure-Vite dev-server plugin as the backend: login, OAuth callback, session cookie,
 dashboard, and the inline `<aardwin-account>` management UI.
 
 You only need the two public npm packages — `@aardwin/auth-browser` and
 `@aardwin/auth-server` — plus a `siteId`/`clientSecret` pair from
-[aard.win](https://aard.win). No aardwin source code or self-hosted services are required.
+[aard.win](https://auth.aard.win). No aardwin source code or self-hosted services are required.
 
 ## Prerequisites
 
 - Node.js ≥ 20.19 (required by Vite 7)
-- A site registered at [aard.win](https://aard.win), which gives you a `siteId`
+- A site registered at [aard.win](https://auth.aard.win), which gives you a `siteId`
   and `clientSecret`
 
 ## Install
@@ -177,7 +177,7 @@ completing the OAuth/email flow at `/login`.
 
 ## 站点注册完整路径
 
-1. 打开 https://aard.win 控制台，登录后创建或进入一个站点。
+1. 打开 https://auth.aard.win 控制台，登录后创建或进入一个站点。
 2. 在站点设置中启用需要的 provider（Wechat / Google / GitHub / Outlook / Discord / Email）。
 3. 复制页面显示的 `siteId`（公开）填入 `.env.local` 的 `VITE_AARDWIN_SITE_ID`。
 4. 复制 `clientSecret`（仅服务端）填入 `.env.local` 的 `AARDWIN_CLIENT_SECRET`。

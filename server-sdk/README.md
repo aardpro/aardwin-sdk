@@ -36,7 +36,7 @@ There is **no iframe** and **no postMessage**. The provider scan happens via a f
 ---
 ## Quickstart
 
-### 1. Register your site on https://aard.win
+### 1. Register your site on https://auth.aard.win
 
 You receive / configure:
 
@@ -49,7 +49,7 @@ The provider list and callbackUrl are stored on the site record; the tag fetches
 
 #### Registering the callbackUrl
 
-In the [aard.win console](https://aard.win), set the callbackUrl for your site:
+In the [auth.aard.win console](https://auth.aard.win), set the callbackUrl for your site:
 
 - Must be a **full URL** including scheme and path, e.g. `https://myapp.com/callback` or `http://localhost:3000/callback`.
 - The login page and the callback URL **must be on the same host** (the `aard_win_auth_state` cookie is host-only).
@@ -148,13 +148,28 @@ The backend exchange helper lives in the separate package [`@aardwin/auth-server
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `user_id` | `string` | Stable, provider-agnostic user id (same user across providers) |
+| `user_id` | `string` | Stable **per-site** user id: provider-agnostic and stable across providers **on your site**; the same person gets a different `user_id` on each site |
 | `provider` | `string` | The provider used for this login (e.g. `github`, `wechat`, `google`) |
 | `email` | `string \| null` | User email when available |
 | `nickname` | `string` | Display name when available |
 | `avatar` | `string` | Avatar URL when available |
 
-Use `user_id` as the primary key for your user record. `provider` tells you which OAuth channel the user came through.
+Use `user_id` as the primary key for **your site's** user record (anchor your allowlists,
+profiles, and foreign keys on it). `provider` tells you which OAuth channel the user came through.
+
+**Identity scope is per site** (2026-12-20 site-scoped identity migration). The same
+external account (e.g. the same WeChat unionid) resolves to exactly one `user_id` on
+your site and a different `user_id` on every other site — sites never see each other's
+users, and bind conflicts (`identity_conflict`) are judged within your site's scope only.
+Do **not** assume a `user_id` is stable across sites; scope your data by site.
+
+**Legacy users are claimed, not duplicated.** Users who signed in during the earlier
+platform-wide era are migrated into your site on their first login: their legacy
+identity row is claimed in place (its scope moves to your site's app) and they keep
+their original `user_id` — no second account is created. Older rows were backfilled to
+the platform scope (`aardwin-site`) by migration 0037; only rows in that legacy scope
+are claimable, and a user logging into your site is never merged with an account that
+belonged to a different third-party site.
 
 ---
 ## State verification is your responsibility
@@ -274,11 +289,39 @@ You do not need to handle this routing yourself. The button click redirects to `
 | `GET /api/providers?site_id=` | browser SDK → API | Provider list + per-provider `authorizeEndpoint`; validates Origin |
 | `GET {authorizeEndpoint}/authorize?site_id=&provider=&state=` | browser → regional bff | Renders scan; 302→callbackUrl `?code=&state=` |
 | `POST /api/oauth/token` | your backend → API | `{ site_id, code, client_secret }` → user identity |
+| `POST /api/site/provider-token/resolve` | your backend → API | `{ site_id, client_secret, user_id, provider }` → short-lived provider access token (see below) |
 | `POST /api/account/session` | browser SDK → API | `{ code }` → `{ access_token }` |
 | `GET /api/account/identities` | browser SDK → API | Bearer token → bound identities |
 | `POST /api/account/link/:provider` | browser SDK → API | Bearer + `{ return_url }` → redirect to bind provider |
 | `POST /api/account/link/:provider/confirm` | browser SDK → API | Bearer + `{ pending_token }` → confirm binding |
 | `DELETE /api/account/identities/:identityId` | browser SDK → API | Bearer → unbind identity |
+
+---
+
+## Google OAuth credential modes (BYO)
+
+As of 2026-12-09, aardwin no longer holds Google API-scoped tokens (such as `gmail.send`) on the
+platform's own Google project — Google's APIs Terms of Service (Section 4(a)) prohibits
+sublicensing. Two credential modes exist per app:
+
+- **Shared credentials (default)** — sign-in only (`openid email profile`). No Google tokens are
+  persisted or issued. Works with zero configuration.
+- **Bring-your-own (BYO)** — for API-level scopes such as Gmail sending, configure your **own**
+  Google OAuth client (client id + secret) in the console under your app's Google channel. The
+  consent screen then shows **your** brand, issued by your own Google project, and resolved tokens
+  are visible only to your app.
+
+Resolving a Google token (`POST /api/site/provider-token/resolve` with `provider: "google"`)
+returns `404 { "message": "google_api_scope_requires_byo", "code": 40401 }` when your app has not
+enabled BYO (or the user has not yet completed a BYO sign-in). Setup checklist:
+
+1. Create a Google Cloud project → OAuth consent screen (External) → register `openid email profile` (+ `gmail.send` for sending).
+2. Register the authorized redirect URI `https://oauth.aard.win/oauth/callback/google` on your OAuth client.
+3. Paste your client id / secret into the console Google channel config and enable "Gmail send" if needed.
+4. Complete Google verification for your own project before launch (`gmail.send` is a *sensitive*
+   scope — standard verification applies, no annual CASA assessment required).
+
+Outlook (`provider: "outlook"`) is unaffected by this change.
 
 ---
 ## Troubleshooting
@@ -312,7 +355,7 @@ All errors are thrown as `AardwinError`. Read `e.code` to branch:
 |----------|---------|-----|
 | `40001` | Code invalid / expired / already consumed / site-mismatched | Re-prompt login; do NOT retry |
 | `40002` | Wrong `client_secret` for this site | Check your env config; secret must match the site in the console |
-| `40003` | OAuth channel not enabled for the site | Enable the provider in the aard.win console |
+| `40003` | OAuth channel not enabled for the site | Enable the provider in the auth.aard.win console |
 | `undefined` | Network error / timeout / non-JSON response | Check `e.reason` (`"timeout"` or `"aborted"`); verify API origin and connectivity |
 
 `AardwinError` also exposes `status` (HTTP status code, `undefined` for network errors) and `reason` (`"timeout"` | `"aborted"`).
@@ -356,4 +399,4 @@ aardwin-auth::part(button) {
 - [browser-sdk README](../browser-sdk/README.md)
 - [LOCALDEV.md](../browser-sdk/LOCALDEV.md)
 - [RELEASING.md](../RELEASING.md)
-- [https://aard.win](https://aard.win) — developer portal
+- [https://auth.aard.win](https://auth.aard.win) — developer portal

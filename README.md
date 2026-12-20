@@ -6,9 +6,9 @@
 
 **English** | [中文](./README.zh-CN.md)
 
-One OAuth login for WeChat, Google, Outlook, GitHub, Discord and email OTP. Drop the `<aardwin-auth>` Web Component into any framework, verify the callback server-side, and every aardwin user can sign in to your app — one account across every product that embeds it. Console: **https://aard.win**
+One OAuth login for WeChat, Google, Outlook, GitHub, Discord and email OTP. Drop the `<aardwin-auth>` Web Component into any framework, verify the callback server-side, and every aardwin user can sign in to your app — one account across every product that embeds it. Console: **https://auth.aard.win**
 
-▶ [21s demo](https://aard.win/demo) — same login card in a Next.js app and a Vue app, then the OAuth callback round-trip.
+▶ [21s demo](https://auth.aard.win/demo) — same login card in a Next.js app and a Vue app, then the OAuth callback round-trip.
 
 **Same component, two frameworks**
 
@@ -27,8 +27,8 @@ One OAuth login for WeChat, Google, Outlook, GitHub, Discord and email OTP. Drop
 
 Minimal path — the full guide is in [server-sdk/README.md](server-sdk/README.md).
 
-1. Register a site in the [aard.win console](https://aard.win) → get `site-id` + `client-secret`.
-2. Frontend: `npm i @aardwin/auth-browser`, put `<aardwin-auth site-id="..."></aardwin-auth>` on your login page — the user picks a provider, aard.win redirects back with a one-time `code`.
+1. Register a site in the [auth.aard.win console](https://auth.aard.win) → get `site-id` + `client-secret`.
+2. Frontend: `npm i @aardwin/auth-browser`, put `<aardwin-auth site-id="..."></aardwin-auth>` on your login page — the user picks a provider, auth.aard.win redirects back with a one-time `code`.
 3. Callback route: verify `state`, then call `exchangeCode()` from `@aardwin/auth-server` → user identity → mint your own session. Full checklist: [server-sdk/README.md](server-sdk/README.md).
 
 ## Packages
@@ -45,7 +45,7 @@ Minimal path — the full guide is in [server-sdk/README.md](server-sdk/README.m
 
 ## Links
 
-- Console & docs entry: [https://aard.win](https://aard.win)
+- Console & docs entry: [https://auth.aard.win](https://auth.aard.win)
 - Browser SDK: [browser-sdk/README.md](./browser-sdk/README.md)
 - Full integration guide: [server-sdk/README.md](./server-sdk/README.md)
 - License: [MIT](./browser-sdk/LICENSE)

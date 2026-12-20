@@ -36,7 +36,7 @@
 ---
 ## 快速开始
 
-### 1. 在 https://aard.win 注册站点
+### 1. 在 https://auth.aard.win 注册站点
 
 你会收到 / 配置：
 
@@ -49,7 +49,7 @@ provider 列表与 callbackUrl 存在站点记录中；标签会动态拉取 pro
 
 #### 注册 callbackUrl
 
-在 [aard.win 控制台](https://aard.win) 为站点设置 callbackUrl：
+在 [auth.aard.win 控制台](https://auth.aard.win) 为站点设置 callbackUrl：
 
 - 必须是**完整 URL**，含协议和路径，如 `https://myapp.com/callback` 或 `http://localhost:3000/callback`。
 - 登录页与回调 URL **必须在同一 host**（`aard_win_auth_state` cookie 是 host-only）。
@@ -312,7 +312,7 @@ el.addEventListener('aardwin:account-error', (e) => {
 |----------|------|----------|
 | `40001` | code 无效 / 过期 / 已消费 / 站点不匹配 | 提示用户重新登录；不要重试 |
 | `40002` | `client_secret` 错误 | 检查环境变量；secret 必须与控制台站点配置一致 |
-| `40003` | OAuth 渠道未启用 | 在 aard.win 控制台启用对应 provider |
+| `40003` | OAuth 渠道未启用 | 在 auth.aard.win 控制台启用对应 provider |
 | `undefined` | 网络错误 / 超时 / 非 JSON 响应 | 检查 `e.reason`（`"timeout"` 或 `"aborted"`）；确认 API origin 和网络连通性 |
 
 `AardwinError` 还提供 `status`（HTTP 状态码，网络错误时为 `undefined`）和 `reason`（`"timeout"` | `"aborted"`）。
@@ -356,4 +356,4 @@ aardwin-auth::part(button) {
 - [browser-sdk README](../browser-sdk/README.md)
 - [LOCALDEV.md](../browser-sdk/LOCALDEV.md)
 - [RELEASING.md](../RELEASING.md)
-- [https://aard.win](https://aard.win) —— 开发者控制台
+- [https://auth.aard.win](https://auth.aard.win) —— 开发者控制台
