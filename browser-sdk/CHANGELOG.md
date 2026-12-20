@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.3 - 2026-12-21
+
+### Fixed
+- `<aardwin-account>` 并发 render 竞争不再丢失绑定 confirm 反馈（Fix 4）：元素 upgrade 时
+  每个 observed attribute 各触发一次 `attributeChangedCallback` → 同一同步任务里 N+1 个
+  并发 `render()`，此前各 fetch 各 paintAll（Network 面板 identities ×N），且 pending 分支
+  只有最先到达者读到 `?pending`（H9 先清 URL），其反馈又被 seq 守卫丢弃 → confirm 409/404
+  被拒时页面无任何横幅。三层修复：
+  1. `attributeChangedCallback` microtask 去抖 + `render()` single-flight（按 observed
+     attributes 取值签名去重）：同签名并发调用合并为一个在飞渲染（复用同一 Promise），
+     签名不同 = 真实属性变更立即新起渲染由 seq 守卫取代；用户操作后的强制重载（解绑成功）
+     走 `force` 旁路保证真实重取。常规加载 Network 面板 identities/providers 各仅 1 次。
+  2. 保底：confirm 反馈写入实例字段 `#lastFeedback`，`paintAll` 一律读它渲染横幅，不依赖
+     「本次 render 是否经历过 confirm」；触发 confirm 的 render 被真实属性变更取代时，
+     若取代者已挂出终态 DOM 则就地补横幅（`showBanner`），否则由其 paintAll 恢复横幅。
+     反馈在下一次用户主动操作（点绑定/解绑）时清除。
+  3. single-flight 顺带消除并发 render 的重复 fetch（含一次性 code 的建会话竞争面，
+     `ensureSession` 按 code 去重保持不变）。
+
 ## 0.5.2 - 2026-12-17
 
 ### Fixed

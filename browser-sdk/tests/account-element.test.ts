@@ -761,6 +761,195 @@ describe('aardwin-account — 401 handling & seq race-guard', () => {
   });
 });
 
+describe('aardwin-account — render single-flight & confirm 反馈保底（Fix 4 回归）', () => {
+  afterEach(resetEnv);
+
+  /** 直呼 attributeChangedCallback 模拟 upgrade 风暴（真实场景：解析出带属性的元素后才
+   *  customElements.define → 每个 observed attribute 各触发一次回调，与 connectedCallback
+   *  同一同步任务并发 render）。HTMLElement 类型上无此方法签名，走结构断言。 */
+  function fireUpgradeBurst(el: HTMLElement, times = 3): void {
+    const cb = (el as unknown as { attributeChangedCallback(): void }).attributeChangedCallback;
+    for (let i = 0; i < times; i++) cb.call(el);
+  }
+
+  it('upgrade 风暴（同任务 N 次回调 + connectedCallback）→ identities/providers 各仅 1 次', async () => {
+    sessionStorage.setItem(SESSION_KEY, 'TOK');
+    let identitiesCalls = 0;
+    let providersCalls = 0;
+    installFetch((url) => {
+      if (pathOf(url) === '/api/account/identities') {
+        identitiesCalls++;
+        return jsonRes({ data: { identities: [] } });
+      }
+      if (pathOf(url).includes('/api/providers')) {
+        providersCalls++;
+        return jsonRes({ data: { providers: [{ id: 'github', authorizeEndpoint: 'https://auth.aard.win' }] } });
+      }
+      return jsonRes({}, 404);
+    });
+
+    const el = document.createElement('aardwin-account') as HTMLElement;
+    el.setAttribute('site-id', 'S');
+    el.setAttribute('code', 'C');
+    el.setAttribute('i18n', 'en');
+    document.body.appendChild(el);
+    // 真实 upgrade 中回调与 connectedCallback 同一同步任务连发：append 后立刻补发回调，
+    // 此时首个 render 仍在飞（identities fetch 挂起）→ 同签名并发必须被合并。
+    fireUpgradeBurst(el);
+    await waitFor(30);
+
+    expect(identitiesCalls).toBe(1);
+    expect(providersCalls).toBe(1);
+    expect(shadow(el).querySelector('.account')).toBeTruthy();
+  });
+
+  it('假 pending confirm 失败（409）+ upgrade 风暴 → confirm ×1 / identities ×1 / 错误横幅必现（主回归）', async () => {
+    sessionStorage.setItem(SESSION_KEY, 'TOK');
+    window.location.href = 'http://localhost/user-account?pending=PT&provider=github';
+    let confirmCalls = 0;
+    let identitiesCalls = 0;
+    let event: CustomEvent | null = null;
+    installFetch((url) => {
+      if (pathOf(url).includes('/api/account/link/github/confirm')) {
+        confirmCalls++;
+        return jsonRes({ code: 40901, message: 'identity_conflict' }, 409);
+      }
+      if (pathOf(url) === '/api/account/identities') {
+        identitiesCalls++;
+        return jsonRes({ data: { identities: [{ provider: 'github', identityId: 'id1' }] } });
+      }
+      if (pathOf(url).includes('/api/providers')) return jsonRes({ data: { providers: [] } });
+      return jsonRes({}, 404);
+    });
+
+    const el = document.createElement('aardwin-account') as HTMLElement;
+    el.setAttribute('site-id', 'S');
+    el.setAttribute('code', 'C');
+    el.setAttribute('i18n', 'en');
+    el.addEventListener('aardwin:account-error', (e) => {
+      event = e as CustomEvent;
+    });
+    document.body.appendChild(el);
+    fireUpgradeBurst(el);
+    await waitFor(40);
+
+    // 竞争副产物清零：confirm 只发一次，常规列表只拉一次。
+    expect(confirmCalls).toBe(1);
+    expect(identitiesCalls).toBe(1);
+    // Fix 4 的核心现象：confirm 被拒（409）必须出现错误横幅，而不是静默渲染常规列表。
+    const banner = shadow(el).querySelector('.banner.err');
+    expect(banner).toBeTruthy();
+    expect(banner!.textContent).toBe(
+      'This sign-in identity is already linked to another account. Unbind it there first.',
+    );
+    expect((event as CustomEvent | null)!.detail.phase).toBe('link');
+    // URL 仍被同步清掉（H9）。
+    expect(window.location.search).toBe('');
+  });
+
+  it('confirm 在飞期间真实属性变更取代 render → confirm 结果仍以横幅呈现（#lastFeedback 保底）', async () => {
+    sessionStorage.setItem(SESSION_KEY, 'TOK');
+    window.location.href = 'http://localhost/user-account?pending=PT&provider=github';
+    let confirmResolve: ((r: MockRes) => void) | null = null;
+    installFetch((url) => {
+      if (pathOf(url).includes('/api/account/link/github/confirm')) {
+        // confirm 挂起，制造「属性变更先于 confirm 完成」的竞争窗口。
+        return new Promise<MockRes>((resolve) => {
+          confirmResolve = resolve;
+        });
+      }
+      if (pathOf(url) === '/api/account/identities') return jsonRes({ data: { identities: [] } });
+      if (pathOf(url).includes('/api/providers')) return jsonRes({ data: { providers: [] } });
+      return jsonRes({}, 404);
+    });
+
+    const el = document.createElement('aardwin-account') as HTMLElement;
+    el.setAttribute('site-id', 'S');
+    el.setAttribute('code', 'C');
+    el.setAttribute('i18n', 'en');
+    document.body.appendChild(el);
+    await waitFor(20); // render#1：confirm 挂起中
+
+    el.setAttribute('i18n', 'zh'); // 真实属性变更 → render#2（seq 取代 render#1）
+    await waitFor(20);
+    // render#2 已常规渲染完成；此刻 #lastFeedback 尚未写入 → 无横幅。
+    expect(shadow(el).querySelector('.account')).toBeTruthy();
+    expect(shadow(el).querySelector('.banner')).toBeNull();
+
+    confirmResolve!(jsonRes({}, 409)); // confirm 以 409 失败
+    await waitFor(20);
+    // 被取代的 render 的反馈不丢：#lastFeedback 已写入 + showBanner 就地补横幅。
+    const banner = shadow(el).querySelector('.banner.err');
+    expect(banner).toBeTruthy();
+    // 反馈文案取自 render#1 的 texts（挂载时 i18n=en）。
+    expect(banner!.textContent).toBe(
+      'This sign-in identity is already linked to another account. Unbind it there first.',
+    );
+  });
+
+  it('同一同步任务连写多个属性 → microtask 去抖合并为一次 render（无中间态渲染）', async () => {
+    sessionStorage.setItem(SESSION_KEY, 'TOK');
+    let identitiesCalls = 0;
+    installFetch((url) => {
+      if (pathOf(url) === '/api/account/identities') {
+        identitiesCalls++;
+        return jsonRes({ data: { identities: [] } });
+      }
+      if (pathOf(url).includes('/api/providers')) return jsonRes({ data: { providers: [] } });
+      return jsonRes({}, 404);
+    });
+
+    const el = document.createElement('aardwin-account') as HTMLElement;
+    el.setAttribute('site-id', 'S');
+    el.setAttribute('code', 'C');
+    el.setAttribute('i18n', 'en');
+    document.body.appendChild(el);
+    await waitFor(30);
+    expect(identitiesCalls).toBe(1);
+
+    // 框架式一次 commit 连写两个属性：无去抖会按中间态渲染两次（fetch ×2），去抖后仅 1 次。
+    el.setAttribute('i18n', 'zh');
+    el.setAttribute('providers', 'discord');
+    await waitFor(30);
+    expect(identitiesCalls).toBe(2);
+  });
+
+  it('confirm 成功横幅在用户主动操作（解绑）后清除，不随后续渲染复活', async () => {
+    sessionStorage.setItem(SESSION_KEY, 'TOK');
+    window.location.href = 'http://localhost/user-account?pending=PT&provider=github';
+    (globalThis as { confirm: unknown }).confirm = () => true;
+    let deleted = false;
+    installFetch((url, init) => {
+      if (pathOf(url).includes('/api/account/link/github/confirm')) return jsonRes({ data: {} });
+      if (pathOf(url) === '/api/account/identities') {
+        return jsonRes({
+          data: { identities: deleted ? [] : [{ provider: 'github', identityId: 'id1' }] },
+        });
+      }
+      if (pathOf(url).includes('/api/account/identities/id')) {
+        deleted = true;
+        return jsonRes({}, 204);
+      }
+      if (pathOf(url).includes('/api/providers')) return jsonRes({ data: { providers: [] } });
+      return jsonRes({}, 404);
+    });
+
+    const el = document.createElement('aardwin-account') as HTMLElement;
+    el.setAttribute('site-id', 'S');
+    el.setAttribute('code', 'C');
+    el.setAttribute('i18n', 'en');
+    document.body.appendChild(el);
+    await waitFor(40);
+    expect(shadow(el).querySelector('.banner.ok')).toBeTruthy(); // confirm 成功反馈
+
+    // 用户主动解绑 → 重渲染：旧 confirm 反馈不得复活。
+    shadow(el).querySelector<HTMLButtonElement>('button.unbind')!.click();
+    await waitFor(40);
+    expect(shadow(el).querySelector('.banner')).toBeNull();
+    expect(shadow(el).querySelector('.empty')).toBeTruthy(); // github 已解绑
+  });
+});
+
 describe('formatLinkedAt', () => {
   it('完整 ISO 串 → 本地化「日期 + HH:mm」，不再含 T/Z/毫秒', () => {
     const out = formatLinkedAt('2026-11-02T02:16:06.309Z');

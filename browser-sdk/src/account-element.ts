@@ -39,6 +39,14 @@ import {
  *   OAuth provider 回跳带回 `?pending=&provider=`。
  * 回调 confirm：挂载时若 URL 带 `?pending`&`?provider` →
  *   `POST /api/account/link/:provider/confirm {pending_token}`（Bearer）→ 渲染成功/失败反馈，清 URL 参数，重载。
+ *
+ * render 单飞（Fix 4）：元素 upgrade 时每个 observed attribute 各触发一次
+ * attributeChangedCallback → 同一同步任务里 N+1 个并发 render()，此前各 fetch 各 paintAll，
+ * 且 pending 分支只有最先到达者读到 ?pending（H9 先清 URL），其反馈又被 seq 守卫丢弃 →
+ * 绑定结果横幅静默丢失。现在：attributeChangedCallback microtask 去抖 + render() 按属性
+ * 签名去重（同签名并发合并为一个在飞渲染；签名不同 = 真实属性变更，立即新起并由 seq 守卫
+ * 取代旧渲染）；confirm 反馈另写入 #lastFeedback，paintAll 一律读它渲染横幅——即使触发
+ * confirm 的 render 已被取代，横幅也不丢（下一次用户主动操作时清除）。
  * 解绑：`DELETE /api/account/identities/:identityId`（Bearer，带 confirm()）→ 重载。
  * 401（token 过期）：清 token + 渲染"会话过期，请刷新页面"（dashboard 每次加载重铸 handoff）。
  */
@@ -192,6 +200,18 @@ export class AardwinAccountElement extends HTMLElement {
   // 复用 aardwin-auth 的 render seq race-guard：属性切换（site-id/i18n/...）触发新 render
   // 时，旧 render 的 fetch 回调若 seq 不匹配，其 DOM 改写被丢弃，避免竞态覆盖。
   #renderSeq = 0;
+  // render single-flight（Fix 4 根修）：同属性签名的并发 render 合并为一个在飞渲染（复用
+  // 同一 Promise）。去重只吞「无信息量的重复调用」；签名不同 = 真实属性变更，立即新起渲染。
+  #renderInFlight: Promise<void> | null = null;
+  #inFlightAttrs: string | null = null;
+  // attributeChangedCallback 的 microtask 去抖：宿主框架在同一同步任务里连写多个属性
+  // （如一次 commit 改 i18n + providers）时合并为一次 render，避免按中间态渲染两次。
+  #renderScheduled = false;
+  // confirm 反馈保底（Fix 4 第 2 层）：pending 分支的绑定结果写入实例字段，paintAll 一律
+  // 读它渲染横幅——不依赖「本次 render 是否经历过 confirm」。即使触发 confirm 的 render
+  // 被真实属性变更取代（seq 守卫丢弃其 paintAll），后续渲染也能恢复横幅；反馈在下一次
+  // 用户主动操作（点绑定/解绑按钮）时清除。
+  #lastFeedback: Feedback | null = null;
   // 一次性 code 去重：同一 code 值的 ensureSession 只发起一次 POST，多次 render 复用同一
   // promise（成功/失败皆缓存），杜绝并发 render 重复消费 code。
   #sessionCode: string | null = null;
@@ -207,7 +227,16 @@ export class AardwinAccountElement extends HTMLElement {
   }
 
   attributeChangedCallback(): void {
-    if (this.isConnected) void this.render();
+    if (!this.isConnected) return;
+    // microtask 去抖（Fix 4 根修第 1 层）：upgrade 风暴（同一同步任务 N 次回调）与框架
+    // 同任务多属性 commit 合并为一次 render；同任务内仍会重复触发的，由 render() 的
+    // 同签名去重兜底。connectedCallback 直呼 render()，不经此路。
+    if (this.#renderScheduled) return;
+    this.#renderScheduled = true;
+    queueMicrotask(() => {
+      this.#renderScheduled = false;
+      if (this.isConnected) void this.render();
+    });
   }
 
   async connectedCallback(): Promise<void> {
@@ -244,7 +273,39 @@ export class AardwinAccountElement extends HTMLElement {
     return { ok: false, text: texts.linkFailed };
   }
 
-  private async render(): Promise<void> {
+  /**
+   * render 入口：single-flight 同签名去重（Fix 4 根修第 2 层）。
+   *   - 在飞渲染 + 相同属性签名 → 复用在飞 Promise（upgrade 风暴 / 同实例重复挂载的
+   *     重复调用全部合并，杜绝多份并发 fetch，也杜绝 pending 被最先到达者独占后其余
+   *     render 静默走常规分支）；
+   *   - 属性签名不同 → 立即新起渲染：真实属性变更不被吞，旧渲染由 seq 守卫自然取代；
+   *   - force（用户操作后的强制重载，如解绑成功）→ 旁路去重，保证真实重取数据。
+   */
+  render(force = false): Promise<void> {
+    const sig = this.attrsSignature();
+    if (!force && this.#renderInFlight && sig === this.#inFlightAttrs) {
+      return this.#renderInFlight;
+    }
+    this.#inFlightAttrs = sig;
+    const p = this.doRender().finally(() => {
+      // 仅当仍指向本渲染才清位：在飞期间可能已被 diff-sig / force 渲染取代。
+      if (this.#renderInFlight === p) {
+        this.#renderInFlight = null;
+        this.#inFlightAttrs = null;
+      }
+    });
+    this.#renderInFlight = p;
+    return p;
+  }
+
+  /** observed attributes 的取值签名——并发 render 去重的依据（URL ?pending 不参与）。 */
+  private attrsSignature(): string {
+    return JSON.stringify(
+      AardwinAccountElement.observedAttributes.map((a) => this.getAttribute(a)),
+    );
+  }
+
+  private async doRender(): Promise<void> {
     const seq = ++this.#renderSeq;
     const siteId = this.getAttribute("site-id")?.trim();
     const code = this.getAttribute("code")?.trim();
@@ -275,11 +336,13 @@ export class AardwinAccountElement extends HTMLElement {
     // 2) 绑定回调 confirm：URL 带 ?pending & ?provider → confirm 后带反馈重载。
     const cb = this.readPendingCallback();
     if (cb) {
-      // H9: 先清 URL 再 confirm——React StrictMode 会双重挂载 custom element，
-      // render() 并发跑两次，两次都读到同一 ?pending=。若不清 URL 就 confirm，
-      // 第一次 confirm 消费 pending 成功后第二次 confirm 拿 404（not_found）→ 覆盖掉成功。
-      // 此处 IMMEDIATELY 从 URL 删除 ?pending & ?provider（同步），确保第二次 render()
+      // H9: 先清 URL 再 confirm——StrictMode/宿主框架可能销毁重建 custom element（跨实例
+      // 并发），两个实例的 render() 都读到同一 ?pending=。若不清 URL 就 confirm，第一次
+      // confirm 消费 pending 成功后第二次 confirm 拿 404（not_found）→ 覆盖掉成功。
+      // 此处 IMMEDIATELY 从 URL 删除 ?pending & ?provider（同步），确保后到实例的
       // readPendingCallback() 读到 null 跳过 confirm；实际 confirm 只执行一次。
+      // （同实例的并发重复已由 render() single-flight 合并；跨实例各持去重字段，
+      // 仍依赖此处先清 URL。）
       this.clearPendingFromUrl();
       this.mount(`<div class="stub" role="status">${escapeHtml(texts.accountLoading)}</div>`);
       let feedback: Feedback;
@@ -292,23 +355,31 @@ export class AardwinAccountElement extends HTMLElement {
         // 细分原因同步 emit（带 status/code）——宿主页不再只能猜「会话过期」。
         this.emitError(f.text, "link", { status: f.status, code: f.code });
       }
-      if (seq !== this.#renderSeq) return;
-      await this.paintAll(apiOrigin, token, siteId, texts, seq, feedback);
+      // 保底（Fix 4 第 2 层）：反馈先入实例字段再 paint——paintAll 一律读 #lastFeedback，
+      // 不依赖「本次 render 是否经历过 confirm」。
+      this.#lastFeedback = feedback;
+      if (seq !== this.#renderSeq) {
+        // 本 render 已被真实属性变更取代：若取代者已挂出终态 DOM（.account 存在）就地
+        // 补横幅；若仍在 loading 态，其 paintAll 会从 #lastFeedback 渲染横幅。
+        this.showBanner(feedback);
+        return;
+      }
+      await this.paintAll(apiOrigin, token, siteId, texts, seq);
       return;
     }
 
     // 3) 常规渲染：已绑列表 + 绑定按钮。
-    await this.paintAll(apiOrigin, token, siteId, texts, seq, null);
+    await this.paintAll(apiOrigin, token, siteId, texts, seq);
   }
 
-  /** 拉 identities（鉴权，fatal）+ providers（非 fatal）→ 计算 bindable → 渲染 + 绑事件。 */
+  /** 拉 identities（鉴权，fatal）+ providers（非 fatal）→ 计算 bindable → 渲染 + 绑事件。
+   *  横幅一律渲染 #lastFeedback（confirm 反馈保底，Fix 4），不接收逐次参数。 */
   private async paintAll(
     apiOrigin: string,
     token: string,
     siteId: string | undefined,
     texts: ReturnType<typeof resolveSdkTexts>,
     seq: number,
-    feedback: Feedback | null,
   ): Promise<void> {
     this.mount(`<div class="stub" role="status">${escapeHtml(texts.accountLoading)}</div>`);
 
@@ -349,7 +420,7 @@ export class AardwinAccountElement extends HTMLElement {
       .filter((p) => wanted === null || wanted.includes(p.id))
       .sort((a, b) => orderIndexOf(a.id) - orderIndexOf(b.id));
 
-    this.mountIdentities({ identities, email, bindable, texts, feedback });
+    this.mountIdentities({ identities, email, bindable, texts, feedback: this.#lastFeedback });
     this.bindActions(apiOrigin, token, texts);
   }
 
@@ -410,6 +481,8 @@ export class AardwinAccountElement extends HTMLElement {
     // 绑定按钮：POST link → 整页跳转；失败则内联反馈条 + emit。
     this.root.querySelectorAll<HTMLButtonElement>("button.bind-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
+        // 用户主动操作：清除旧 confirm 反馈，避免此后的重渲染复活过期的横幅。
+        this.#lastFeedback = null;
         const provider = btn.getAttribute("data-bind") ?? "";
         btn.disabled = true;
         void this.startLink(apiOrigin, token, provider).catch((e) => {
@@ -434,10 +507,13 @@ export class AardwinAccountElement extends HTMLElement {
         const label = texts.labels[provider] ?? provider;
         // 用函数 replacer 避免 label 里的 $ 被当替换模式（provider id 不可控）。
         if (!this.confirmDialog(texts.confirmUnbind.replace("{p}", () => label))) return;
+        // 用户主动操作（确认解绑）：清除旧 confirm 反馈——解绑成功后的重渲染不再复活它。
+        this.#lastFeedback = null;
         btn.disabled = true;
         void this.deleteIdentity(apiOrigin, token, identityId)
           .then(() => {
-            void this.render();
+            // force：用户操作后的强制重载必须真实重取，不参与同签名去重。
+            void this.render(true);
           })
           .catch((e) => {
             btn.disabled = false;
