@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 - 2026-12-22
+
+### Changed
+- Docs: README（英文/中文）控制台入口与 demo 链接的裸域 `aard.win` 全量替换为
+  `auth.aard.win`——根域已让渡给另一产品，本产品入口一律 `auth.aard.win`；
+  同时补 user_id per-site 语义（legacy 认领说明）、provider-token/resolve 端点行
+  与 Google BYO 凭据模式。仅文档变更，运行时代码与 0.4.0 完全一致。
+
 ## 0.4.0 - 2026-08-18
 
 ### Changed
