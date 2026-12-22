@@ -7,12 +7,12 @@ dashboard, and the inline `<aardwin-account>` management UI.
 
 You only need the two public npm packages — `@aardwin/auth-browser` and
 `@aardwin/auth-server` — plus a `siteId`/`clientSecret` pair from
-[aard.win](https://auth.aard.win). No aardwin source code or self-hosted services are required.
+[auth.aard.win](https://auth.aard.win). No aardwin source code or self-hosted services are required.
 
 ## Prerequisites
 
 - Node.js ≥ 20.19 (required by Vite 7)
-- A site registered at [aard.win](https://auth.aard.win), which gives you a `siteId`
+- A site registered at [auth.aard.win](https://auth.aard.win), which gives you a `siteId`
   and `clientSecret`
 
 ## Install

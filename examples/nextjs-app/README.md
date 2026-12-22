@@ -6,12 +6,12 @@ providers), and in-memory session storage.
 
 You only need the two public npm packages — `@aardwin/auth-browser` and
 `@aardwin/auth-server` — plus a `siteId`/`clientSecret` pair from
-[aard.win](https://auth.aard.win). No aardwin source code or self-hosted services required.
+[auth.aard.win](https://auth.aard.win). No aardwin source code or self-hosted services required.
 
 ## Prerequisites
 
 - Node.js ≥ 18
-- A site registered at [aard.win](https://auth.aard.win), which gives you a `siteId`
+- A site registered at [auth.aard.win](https://auth.aard.win), which gives you a `siteId`
   and `clientSecret`
 
 ## Install
